@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.pyo
+*.log
+*.bak
+_page_dump.html
+resp.html
+test_dbg.log
