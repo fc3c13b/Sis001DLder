@@ -1,4 +1,4 @@
-"""Sis001DLder v0.1.0 — キーワードでタイトルを検索し9件を1ページに表示するツール"""
+"""Sis001DLder v0.2.0 — キーワードでタイトルを検索し9件を1ページに表示するツール"""
 import argparse
 import asyncio
 import re
