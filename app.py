@@ -9,7 +9,7 @@ import urllib.request
 from html import escape, unescape
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.error import URLError
-from urllib.parse import parse_qs, urljoin, urlsplit, urlencode
+from urllib.parse import parse_qs, urljoin, urlsplit, urlencode, quote
 from urllib.request import Request, urlopen
 
 try:
@@ -185,7 +185,7 @@ def details(markup):
         props = attrs(tag)
         candidate = urljoin(BASE, props.get("file") or props.get("data-src") or props.get("src", ""))
         parts = urlsplit(candidate)
-        if parts.scheme in ("https", "http") and parts.hostname == "img.sis.la":
+        if parts.scheme in ("https", "http") and (parts.hostname or "").endswith(".sis.la"):
             image = candidate
             break
     torrent = next(
@@ -317,7 +317,7 @@ def render_results(keyword, limit, results, status):
     cards = []
     for url, title, fields, image, torrent, warning in results:
         cover = (
-            f'<img src="{escape(image)}" alt="トップ画像" referrerpolicy="origin">'
+            f'<img src="/img?u={quote(image, safe="")}" alt="トップ画像">'
             if image else '<div class="placeholder">トップ画像なし</div>'
         )
         metadata = "".join(
@@ -346,10 +346,37 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path)
+        params = parse_qs(path.query)
+
+        # ── image proxy ──────────────────────────────────────────────────────
+        if path.path == "/img":
+            img_url = params.get("u", [""])[0]
+            if not re.match(r'https?://[a-z0-9.-]*\.sis\.la/', img_url):
+                self.send_error(403, "Forbidden")
+                return
+            try:
+                req = Request(img_url, headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                    "Referer": "https://www.sis001.com/",
+                    "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                })
+                with urlopen(req, timeout=15) as resp:
+                    ctype = resp.headers.get("Content-Type", "image/jpeg").split(";")[0]
+                    data = resp.read()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception as e:
+                self.send_error(502, f"Image fetch failed: {e}")
+            return
+
+        # ── main page ────────────────────────────────────────────────────────
         if path.path != "/":
             self.send_error(404)
             return
-        params = parse_qs(path.query)
         keyword = params.get("q", [""])[0].strip()[:200]
         raw_limit = params.get("limit", ["30"])[0]
         limit = min(200, max(1, int(raw_limit))) if re.fullmatch(r"\d{1,3}", raw_limit) else 30
